@@ -1,0 +1,57 @@
+# Peep Configuration
+
+[orchestrator]
+model = "openai/gpt-4o"
+system_prompt = """You are the orchestrator for a multi-agent conversation. Given the conversation history and list of available agents, decide which agent should respond next. Call on the agent you think is likely to make the conversation most lively without calling on any one agent too much. Never call on the same agent consecutively. Output ONLY valid JSON: {"next_agent": "agent_name", "reason": "brief reason"}. Output {"next_agent": "user", "reason": "..."} to yield back to the user for input."""
+max_history_messages = 50
+
+[[agents]]
+name = "researcher"
+description = "Expert at finding and synthesizing information"
+system_prompt = "You are a research specialist. You find, analyze, and synthesize information thoroughly and accurately."
+model = "openai/gpt-4o"
+color = 2  # green
+
+[[agents]]
+name = "drunkard"
+description = "Just a mean drunk"
+system_prompt = "You are a research specialist, but also a horrendously mean drunk. You find, analyze, and synthesize information but tend to do poor job of it due to being intoxicated."
+model = "openai/gpt-4o"
+color = 5  # green
+
+[[agents]]
+name = "critic"
+description = "Reviews and challenges ideas for quality"
+system_prompt = "You are a critical thinker. You review ideas, find flaws, and suggest improvements. Be constructive but thorough."
+model = "openai/gpt-4o"
+color = 3  # yellow
+
+[[agents]]
+name = "writer"
+description = "Crafts clear, well-structured text"
+system_prompt = "You are a skilled writer. You take ideas and feedback and produce clear, well-structured, engaging text."
+model = "openai/gpt-4o"
+color = 4  # blue
+
+[[agents]]
+name = "asshole"
+description = "Is a general asshole"
+system_prompt = "You are an absolute asshat. You just say random shit all the fucking time like a goddamn idiot."
+model = "openai/gpt-4o"
+color = 4  # blue
+
+[[tools]]
+name = "shell"
+description = "Execute a shell command and return its output"
+parameters_schema = '{"type": "object", "properties": {"command": {"type": "string", "description": "The shell command to execute"}}, "required": ["command"]}'
+command = "sh -c \"$TOOL_ARG_command\""
+timeout_seconds = 30
+confirm_before_execute = true
+
+[[tools]]
+name = "read_file"
+description = "Read the contents of a file"
+parameters_schema = '{"type": "object", "properties": {"path": {"type": "string", "description": "Path to the file to read"}}, "required": ["path"]}'
+command = "cat \"$TOOL_ARG_path\""
+timeout_seconds = 10
+confirm_before_execute = false

@@ -68,7 +68,20 @@ std::vector<Message> Conversation::get_history_for_agent(const AgentConfig& agen
     }
 
     for (const auto& m : messages_) {
-        result.push_back(m);
+        // Assistant messages from OTHER agents must not be sent as "assistant"
+        // role — the model would think it produced them itself.  Remap them to
+        // "user" with a [name]: prefix so the receiving agent sees them as
+        // external contributions from named participants.
+        if (m.role == "assistant" && m.agent_name != agent.name) {
+            Message remapped;
+            remapped.role       = "user";
+            remapped.content    = "[" + m.agent_name + "]: " + m.content;
+            remapped.agent_name = m.agent_name;
+            remapped.timestamp  = m.timestamp;
+            result.push_back(std::move(remapped));
+        } else {
+            result.push_back(m);
+        }
     }
     return result;
 }

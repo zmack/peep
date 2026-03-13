@@ -80,19 +80,16 @@ static ftxui::Element render_message(const DisplayMessage& msg) {
     }
 }
 
-/// Build the pending (streaming) element, shown with a blinking cursor.
+/// Build the in-progress streaming element: agent header, accumulated text,
+/// and a blinking block cursor at the end.
 static ftxui::Element render_pending(const std::string& agent_name,
-                                     const std::string& text,
-                                     bool streaming) {
+                                     const std::string& text) {
     using namespace ftxui;
-    if (!streaming) return emptyElement();
-
     return vbox({
         hbox({
             ftxui::text("[" + agent_name + "] ") | color(Color::GreenLight) | bold,
-            ftxui::text("...") | dim | blink,
         }),
-        paragraph(text) | color(Color::White),
+        paragraph(text + "█") | color(Color::White),
     });
 }
 
@@ -101,16 +98,13 @@ static ftxui::Element render_pending(const std::string& agent_name,
 // ---------------------------------------------------------------------------
 
 ftxui::Component MakeChatPanel(std::shared_ptr<ChatPanelState> state) {
-    // We keep a scroll offset internally — on each render we clamp it to the
-    // valid range.  Positive offset means "scrolled up by that many lines".
-    auto scroll_offset = std::make_shared<int>(0);
-
-    // Build a component that handles key events for scrolling.
-    auto component = ftxui::Renderer([state, scroll_offset]() -> ftxui::Element {
+    auto component = ftxui::Renderer([state]() -> ftxui::Element {
         using namespace ftxui;
 
+        // Build one Element per message plus the in-progress streaming block.
+        // We track the index of the element that should be focused for scrolling.
         Elements elems;
-        elems.reserve(state->messages.size() + 2);
+        elems.reserve(state->messages.size() * 2 + 2);
 
         for (const auto& msg : state->messages) {
             elems.push_back(render_message(msg));
@@ -118,42 +112,34 @@ ftxui::Component MakeChatPanel(std::shared_ptr<ChatPanelState> state) {
         }
 
         if (state->streaming) {
-            elems.push_back(render_pending(
-                state->pending_agent, state->pending_text, true));
+            elems.push_back(render_pending(state->pending_agent, state->pending_text));
         }
 
         if (elems.empty()) {
-            elems.push_back(
-                text("[ Chat history will appear here ]") | center | dim);
+            return text("[ Chat history will appear here ]") | center | dim | flex;
         }
 
-        // Wrap in a scrollable frame.  We use focus()/select() on the last
-        // element to auto-scroll to bottom unless the user has scrolled up.
-        auto content = vbox(elems);
+        // Apply focus() to the last real element so yframe auto-scrolls to it
+        // whenever auto_scroll is enabled.  The user can disable this by
+        // scrolling up (which clears auto_scroll in the key handler below).
+        if (state->auto_scroll && !elems.empty()) {
+            elems.back() = elems.back() | focus;
+        }
 
-        return vbox({
-            content | vscroll_indicator | yframe | flex,
-        });
+        return vbox(std::move(elems)) | vscroll_indicator | yframe | flex;
     });
 
-    // Wrap in a CatchEvent so we can intercept arrow / page keys for scrolling.
-    auto scrollable = ftxui::CatchEvent(component, [scroll_offset](ftxui::Event ev) {
-        if (ev == ftxui::Event::ArrowUp) {
-            (*scroll_offset)++;
-            return true;
+    // Arrow / page keys: scroll up disables auto-scroll; scrolling all the
+    // way back down re-enables it.
+    auto scrollable = ftxui::CatchEvent(component, [state](ftxui::Event ev) {
+        if (ev == ftxui::Event::ArrowUp || ev == ftxui::Event::PageUp) {
+            state->auto_scroll = false;
+            return false;  // let yframe handle the actual pixel scroll
         }
-        if (ev == ftxui::Event::ArrowDown) {
-            if (*scroll_offset > 0) (*scroll_offset)--;
-            return true;
-        }
-        if (ev == ftxui::Event::PageUp) {
-            *scroll_offset += 5;
-            return true;
-        }
-        if (ev == ftxui::Event::PageDown) {
-            if (*scroll_offset > 5) *scroll_offset -= 5;
-            else *scroll_offset = 0;
-            return true;
+        if (ev == ftxui::Event::ArrowDown || ev == ftxui::Event::PageDown) {
+            // Re-enable auto-scroll on explicit down — yframe will jump to bottom.
+            state->auto_scroll = true;
+            return false;
         }
         return false;
     });

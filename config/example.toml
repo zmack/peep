@@ -30,7 +30,7 @@ color = 4  # blue
 name = "shell"
 description = "Execute a shell command and return its output"
 parameters_schema = '{"type": "object", "properties": {"command": {"type": "string", "description": "The shell command to execute"}}, "required": ["command"]}'
-command = "sh -c "$TOOL_ARG_command""
+command = 'sh -c "$TOOL_ARG_command"'
 timeout_seconds = 30
 confirm_before_execute = true
 
@@ -38,6 +38,6 @@ confirm_before_execute = true
 name = "read_file"
 description = "Read the contents of a file"
 parameters_schema = '{"type": "object", "properties": {"path": {"type": "string", "description": "Path to the file to read"}}, "required": ["path"]}'
-command = "cat "$TOOL_ARG_path""
+command = 'cat "$TOOL_ARG_path"'
 timeout_seconds = 10
 confirm_before_execute = false

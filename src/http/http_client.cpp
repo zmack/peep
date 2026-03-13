@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdio>
 #include <future>
 #include <memory>
 #include <sstream>
@@ -315,6 +316,7 @@ private:
     bool        chunked_{false};
     int         content_length_{-1};
     std::string response_body_; // for non-streaming or error body
+    bool        finished_{false}; // guard against on_eof/on_error firing twice
 
     // For chunked decoding
     std::string chunk_decode_buf_;
@@ -605,6 +607,8 @@ private:
     }
 
     void on_eof() {
+        if (finished_) return;
+        finished_ = true;
         if (streaming_) {
             if (callback_) callback_(StreamDone{});
         } else {
@@ -634,6 +638,8 @@ private:
     }
 
     void on_error(const std::string& msg) {
+        if (finished_) return;
+        finished_ = true;
         if (streaming_) {
             if (callback_) callback_(StreamError{msg});
         } else {
@@ -643,8 +649,10 @@ private:
 
     void fail_sync(const std::string& msg) {
         if (sync_promise_) {
-            sync_promise_->set_exception(
-                std::make_exception_ptr(std::runtime_error(msg)));
+            try {
+                sync_promise_->set_exception(
+                    std::make_exception_ptr(std::runtime_error(msg)));
+            } catch (...) {} // promise may already be satisfied; ignore
         } else if (callback_) {
             callback_(StreamError{msg});
         }
@@ -724,7 +732,15 @@ void AsyncHttpClient::start() {
     // Spin up 2 worker threads
     for (int i = 0; i < 2; ++i) {
         impl_->threads.emplace_back([this] {
-            impl_->io_ctx.run();
+            try {
+                impl_->io_ctx.run();
+            } catch (const std::exception& ex) {
+                // Log to stderr; the io_context will stop naturally when all
+                // connections are torn down after the uncaught handler throws.
+                std::fprintf(stderr, "[peep] Asio worker thread exception: %s\n", ex.what());
+            } catch (...) {
+                std::fprintf(stderr, "[peep] Asio worker thread: unknown exception\n");
+            }
         });
     }
 }

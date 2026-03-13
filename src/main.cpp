@@ -18,6 +18,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -33,16 +34,83 @@ void sigint_handler(int /*sig*/) {
     g_interrupted = 1;
 }
 
+// ---------------------------------------------------------------------------
+// Sample configuration template (embedded as a raw string literal).
+// ---------------------------------------------------------------------------
+const char* k_sample_config = R"toml(# Peep Configuration
+
+[orchestrator]
+model = "openai/gpt-4o"
+system_prompt = """You are the orchestrator for a multi-agent conversation. Given the conversation history and list of available agents, decide which agent should respond next. Output ONLY valid JSON: {"next_agent": "agent_name", "reason": "brief reason"}. Output {"next_agent": "user", "reason": "..."} to yield back to the user for input."""
+max_history_messages = 50
+
+[[agents]]
+name = "researcher"
+description = "Expert at finding and synthesizing information"
+system_prompt = "You are a research specialist. You find, analyze, and synthesize information thoroughly and accurately."
+model = "openai/gpt-4o"
+color = 2  # green
+
+[[agents]]
+name = "critic"
+description = "Reviews and challenges ideas for quality"
+system_prompt = "You are a critical thinker. You review ideas, find flaws, and suggest improvements. Be constructive but thorough."
+model = "openai/gpt-4o"
+color = 3  # yellow
+
+[[agents]]
+name = "writer"
+description = "Crafts clear, well-structured text"
+system_prompt = "You are a skilled writer. You take ideas and feedback and produce clear, well-structured, engaging text."
+model = "openai/gpt-4o"
+color = 4  # blue
+
+[[tools]]
+name = "shell"
+description = "Execute a shell command and return its output"
+parameters_schema = '{"type": "object", "properties": {"command": {"type": "string", "description": "The shell command to execute"}}, "required": ["command"]}'
+command = 'sh -c "$TOOL_ARG_command"'
+timeout_seconds = 30
+confirm_before_execute = true
+
+[[tools]]
+name = "read_file"
+description = "Read the contents of a file"
+parameters_schema = '{"type": "object", "properties": {"path": {"type": "string", "description": "Path to the file to read"}}, "required": ["path"]}'
+command = 'cat "$TOOL_ARG_path"'
+timeout_seconds = 10
+confirm_before_execute = false
+)toml";
+
+// ---------------------------------------------------------------------------
+// Write sample config to stdout (no path) or to a file (with path).
+// ---------------------------------------------------------------------------
+int generate_config(const std::string& output_path) {
+    if (output_path.empty()) {
+        std::cout << k_sample_config;
+    } else {
+        std::ofstream ofs{output_path};
+        if (!ofs) {
+            std::cerr << "Error: could not open '" << output_path << "' for writing\n";
+            return EXIT_FAILURE;
+        }
+        ofs << k_sample_config;
+        std::cerr << "Sample configuration written to: " << output_path << "\n";
+    }
+    return EXIT_SUCCESS;
+}
+
 void print_usage(const char* prog) {
     std::cout
         << "Usage: " << prog
         << " --config <path/to/config.toml> [--session <session.json>] [--new]\n"
         << "\n"
         << "Options:\n"
-        << "  --config  <file>   Path to TOML configuration file (required)\n"
-        << "  --session <file>   Resume an existing session from a JSON file\n"
-        << "  --new              Start a fresh session (ignore any previous auto-save)\n"
-        << "  --help             Show this help message\n";
+        << "  --config           <file>   Path to TOML configuration file (required)\n"
+        << "  --session          <file>   Resume an existing session from a JSON file\n"
+        << "  --new                       Start a fresh session (ignore any previous auto-save)\n"
+        << "  --generate-config  [file]   Write a sample config to stdout (or to file if given)\n"
+        << "  --help                      Show this help message\n";
 }
 
 } // anonymous namespace
@@ -62,6 +130,13 @@ int main(int argc, char* argv[]) {
             if (arg == "--help" || arg == "-h") {
                 print_usage(argv[0]);
                 return EXIT_SUCCESS;
+            } else if (arg == "--generate-config") {
+                // Optional path: consume next arg only if it doesn't look like a flag.
+                std::string out_path;
+                if (i + 1 < argc && argv[i + 1][0] != '-') {
+                    out_path = argv[++i];
+                }
+                return generate_config(out_path);
             } else if ((arg == "--config" || arg == "-c") && i + 1 < argc) {
                 config_path = argv[++i];
             } else if ((arg == "--session" || arg == "-s") && i + 1 < argc) {

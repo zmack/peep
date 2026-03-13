@@ -87,13 +87,14 @@ struct App::Impl {
         status_state->message_count = static_cast<int>(chat_state->messages.size());
     }
 
-    /// Post a UIEvent and request an FTXUI redraw.
+    /// Post a UIEvent and wake up the FTXUI event loop.
+    /// We use PostEvent(Event::Custom) because it writes to the *event* channel
+    /// that RunOnce() blocks on.  screen->Post(Task) writes to a separate task
+    /// channel that does NOT unblock the blocking select() inside RunOnce().
     void post_and_refresh(UIEvent ev) {
         event_queue.push(std::move(ev));
         if (screen != nullptr) {
-            screen->Post(ftxui::Task{[this] {
-                process_events();
-            }});
+            screen->PostEvent(ftxui::Event::Custom);
         }
     }
 
@@ -119,6 +120,7 @@ struct App::Impl {
         chat_state->pending_agent = e.agent_name;
         chat_state->pending_text.clear();
         chat_state->streaming    = true;
+        chat_state->auto_scroll  = true;   // snap to bottom for new response
         status_state->current_status = e.agent_name + " is thinking...";
         status_state->current_model  = model_for_agent(e.agent_name);
     }
@@ -173,6 +175,15 @@ struct App::Impl {
         status_state->current_status = "Orchestrator deciding...";
     }
 
+    void handle_event(UIToolMessage& e) {
+        DisplayMessage dm;
+        dm.agent_name = "tool";
+        dm.content    = e.content;
+        dm.role       = "tool";
+        dm.color      = e.color;
+        push_display_message(std::move(dm));
+    }
+
     // ---------------------------------------------------------------------------
     // handle_user_message
     // ---------------------------------------------------------------------------
@@ -195,7 +206,17 @@ struct App::Impl {
 
         // 4. Run agent turn in background
         std::thread([this] {
-            run_agent_turn();
+            try {
+                run_agent_turn();
+            } catch (const std::exception& ex) {
+                post_and_refresh(UIError{std::string("Agent loop error: ") + ex.what()});
+                std::lock_guard<std::mutex> lk(state_mutex);
+                input_enabled = true;
+            } catch (...) {
+                post_and_refresh(UIError{"Agent loop: unknown error"});
+                std::lock_guard<std::mutex> lk(state_mutex);
+                input_enabled = true;
+            }
         }).detach();
     }
 
@@ -317,130 +338,136 @@ struct App::Impl {
             return;
         }
 
-        // 1. Post "orchestrator deciding" status
-        post_and_refresh(UIAgentStarted{"orchestrator"});
+        // Loop instead of recursing so we don't overflow the stack over many turns.
+        while (true) {
+            // 1. Post "orchestrator deciding" status
+            post_and_refresh(UIAgentStarted{"orchestrator"});
 
-        // 2. Ask the orchestrator which agent should go next
-        std::string chosen;
-        try {
-            auto fut = orchestrator->decide_next_agent(
-                session->conversation(), *client, a_configs);
-            chosen = fut.get();
-        } catch (const std::exception& ex) {
-            post_and_refresh(UIError{std::string("Orchestrator error: ") + ex.what()});
-            {
-                std::lock_guard<std::mutex> lk(state_mutex);
-                input_enabled = true;
-            }
-            return;
-        }
-
-        if (chosen == "user" || chosen.empty()) {
-            // Yield back to the user
-            post_and_refresh(UIAgentFinished{"orchestrator", ""});
-            {
-                std::lock_guard<std::mutex> lk(state_mutex);
-                input_enabled = true;
-            }
-            if (screen != nullptr) {
-            screen->Post(ftxui::Task{[this] {
-                status_state->current_status = "Waiting for input";
-            }});
-        }
-            return;
-        }
-
-        // 3. Notify of orchestrator decision
-        post_and_refresh(UIOrchestratorDecision{chosen, ""});
-
-        // 4. Check the agent exists
-        auto it = agents.find(chosen);
-        if (it == agents.end()) {
-            post_and_refresh(UIError{"Orchestrator chose unknown agent: " + chosen});
-            {
-                std::lock_guard<std::mutex> lk(state_mutex);
-                input_enabled = true;
-            }
-            return;
-        }
-        Agent& agent = it->second;
-
-        // 5. Notify UI that the agent is starting
-        post_and_refresh(UIAgentStarted{chosen});
-
-        // 6. Accumulate tool calls and full response during streaming
-        std::string full_response;
-        std::vector<ToolCall> pending_tool_calls;
-
-        // We use a promise/future to wait for the stream to finish.
-        auto done_promise = std::make_shared<std::promise<void>>();
-        auto done_future  = done_promise->get_future();
-
-        auto tool_calls_buf = std::make_shared<std::unordered_map<std::string, ToolCall>>();
-        auto response_buf   = std::make_shared<std::string>();
-
-        agent.generate_response(
-            session->conversation(),
-            *client,
-            config.tools,
-            [this, chosen, tool_calls_buf, response_buf,
-             prom = done_promise](StreamEvent ev) mutable {
-
-                if (std::holds_alternative<TokenDelta>(ev)) {
-                    const auto& td = std::get<TokenDelta>(ev);
-                    *response_buf += td.content;
-                    post_and_refresh(UITokenEvent{chosen, td.content});
-
-                } else if (std::holds_alternative<ToolCallDelta>(ev)) {
-                    const auto& tcd = std::get<ToolCallDelta>(ev);
-                    auto& tc = (*tool_calls_buf)[tcd.id];
-                    tc.id            = tcd.id;
-                    if (!tcd.name.empty()) tc.function_name = tcd.name;
-                    tc.arguments += tcd.arguments_chunk;
-
-                } else if (std::holds_alternative<StreamDone>(ev)) {
-                    // We'll fulfil the promise so the outer thread can continue
-                    try { prom->set_value(); } catch (...) {}
-
-                } else if (std::holds_alternative<StreamError>(ev)) {
-                    const auto& se = std::get<StreamError>(ev);
-                    post_and_refresh(UIError{se.message});
-                    try { prom->set_value(); } catch (...) {}
+            // 2. Ask the orchestrator which agent should go next
+            std::string chosen;
+            try {
+                auto fut = orchestrator->decide_next_agent(
+                    session->conversation(), *client, a_configs);
+                chosen = fut.get();
+            } catch (const std::exception& ex) {
+                post_and_refresh(UIError{std::string("Orchestrator error: ") + ex.what()});
+                {
+                    std::lock_guard<std::mutex> lk(state_mutex);
+                    input_enabled = true;
                 }
-            });
-
-        // Wait for stream to complete
-        done_future.wait();
-
-        full_response = *response_buf;
-
-        // 7. Collect tool calls from the buffer
-        for (auto& [id, tc] : *tool_calls_buf) {
-            pending_tool_calls.push_back(std::move(tc));
-        }
-
-        // 8. Build the assistant message and add to session
-        {
-            Message assistant_msg;
-            assistant_msg.role       = "assistant";
-            assistant_msg.content    = full_response;
-            assistant_msg.agent_name = chosen;
-            if (!pending_tool_calls.empty()) {
-                assistant_msg.tool_calls = pending_tool_calls;
+                return;
             }
-            session->add_message(std::move(assistant_msg));
+
+            if (chosen == "user" || chosen.empty()) {
+                // Yield back to the user
+                post_and_refresh(UIAgentFinished{"orchestrator", ""});
+                {
+                    std::lock_guard<std::mutex> lk(state_mutex);
+                    input_enabled = true;
+                }
+                if (screen != nullptr) {
+                    screen->Post(ftxui::Task{[this] {
+                        status_state->current_status = "Waiting for input";
+                    }});
+                }
+                return;
+            }
+
+            // 3. Notify of orchestrator decision
+            post_and_refresh(UIOrchestratorDecision{chosen, ""});
+
+            // 4. Check the agent exists
+            auto it = agents.find(chosen);
+            if (it == agents.end()) {
+                post_and_refresh(UIError{"Orchestrator chose unknown agent: " + chosen});
+                {
+                    std::lock_guard<std::mutex> lk(state_mutex);
+                    input_enabled = true;
+                }
+                return;
+            }
+            Agent& agent = it->second;
+
+            // 5. Notify UI that the agent is starting
+            post_and_refresh(UIAgentStarted{chosen});
+
+            // 6. Accumulate tool calls and full response during streaming
+            std::string full_response;
+            std::vector<ToolCall> pending_tool_calls;
+
+            // We use a promise/future to wait for the stream to finish.
+            auto done_promise = std::make_shared<std::promise<void>>();
+            auto done_future  = done_promise->get_future();
+
+            auto tool_calls_buf = std::make_shared<std::unordered_map<std::string, ToolCall>>();
+            auto response_buf   = std::make_shared<std::string>();
+
+            agent.generate_response(
+                session->conversation(),
+                *client,
+                config.tools,
+                [this, chosen, tool_calls_buf, response_buf,
+                 prom = done_promise](StreamEvent ev) mutable {
+
+                    try {
+                        if (std::holds_alternative<TokenDelta>(ev)) {
+                            const auto& td = std::get<TokenDelta>(ev);
+                            *response_buf += td.content;
+                            post_and_refresh(UITokenEvent{chosen, td.content});
+
+                        } else if (std::holds_alternative<ToolCallDelta>(ev)) {
+                            const auto& tcd = std::get<ToolCallDelta>(ev);
+                            auto& tc = (*tool_calls_buf)[tcd.id];
+                            tc.id            = tcd.id;
+                            if (!tcd.name.empty()) tc.function_name = tcd.name;
+                            tc.arguments += tcd.arguments_chunk;
+
+                        } else if (std::holds_alternative<StreamDone>(ev)) {
+                            try { prom->set_value(); } catch (...) {}
+
+                        } else if (std::holds_alternative<StreamError>(ev)) {
+                            const auto& se = std::get<StreamError>(ev);
+                            post_and_refresh(UIError{se.message});
+                            try { prom->set_value(); } catch (...) {}
+                        }
+                    } catch (...) {
+                        // Prevent any exception from escaping into the Asio thread.
+                        try { prom->set_value(); } catch (...) {}
+                    }
+                });
+
+            // Wait for stream to complete
+            done_future.wait();
+
+            full_response = *response_buf;
+
+            // 7. Collect tool calls from the buffer
+            for (auto& [id, tc] : *tool_calls_buf) {
+                pending_tool_calls.push_back(std::move(tc));
+            }
+
+            // 8. Build the assistant message and add to session
+            {
+                Message assistant_msg;
+                assistant_msg.role       = "assistant";
+                assistant_msg.content    = full_response;
+                assistant_msg.agent_name = chosen;
+                if (!pending_tool_calls.empty()) {
+                    assistant_msg.tool_calls = pending_tool_calls;
+                }
+                session->add_message(std::move(assistant_msg));
+            }
+
+            // 9. Notify UI that agent finished
+            post_and_refresh(UIAgentFinished{chosen, full_response});
+
+            // 10. Handle tool calls if any
+            if (!pending_tool_calls.empty()) {
+                handle_tool_calls(chosen, pending_tool_calls);
+            }
+
+            // Loop back to ask the orchestrator what to do next.
         }
-
-        // 9. Notify UI that agent finished
-        post_and_refresh(UIAgentFinished{chosen, full_response});
-
-        // 10. Handle tool calls if any
-        if (!pending_tool_calls.empty()) {
-            handle_tool_calls(chosen, pending_tool_calls);
-        }
-
-        // 11. Continue the agent turn loop (tail recurse)
-        run_agent_turn();
     }
 
     // ---------------------------------------------------------------------------
@@ -449,16 +476,10 @@ struct App::Impl {
     void handle_tool_calls(const std::string& agent_name,
                            const std::vector<ToolCall>& calls) {
         for (const auto& tc : calls) {
-            // Show tool execution in chat
-            {
-                DisplayMessage dm;
-                dm.agent_name = "tool";
-                dm.content    = "Executing: " + tc.function_name +
-                                "(" + tc.arguments + ")";
-                dm.role  = "tool";
-                dm.color = 3; // yellow
-                chat_state->messages.push_back(std::move(dm));
-            }
+            // Route display through the event queue so the FTXUI main thread
+            // is the only writer to chat_state->messages.
+            post_and_refresh(UIToolMessage{
+                "Executing: " + tc.function_name + "(" + tc.arguments + ")", 3});
 
             std::string result;
             try {
@@ -476,17 +497,7 @@ struct App::Impl {
             tool_msg.tool_call_id = tc.id;
             session->add_message(std::move(tool_msg));
 
-            // Show result in chat
-            {
-                DisplayMessage dm;
-                dm.agent_name = "tool";
-                dm.content    = "Result: " + result;
-                dm.role       = "tool";
-                dm.color      = 2; // green
-                chat_state->messages.push_back(std::move(dm));
-                status_state->message_count =
-                    static_cast<int>(chat_state->messages.size());
-            }
+            post_and_refresh(UIToolMessage{"Result: " + result, 2});
         }
     }
 
@@ -594,27 +605,21 @@ void App::run() {
         });
     });
 
-    // Global key bindings (Ctrl+C / q at top level)
+    // Event::Custom is posted by post_and_refresh() to wake the event loop
+    // from background threads.  We drain the UIEvent queue here so the
+    // component tree is up-to-date before FTXUI redraws.
     auto with_keys = ftxui::CatchEvent(renderer, [im](ftxui::Event ev) {
-        if (ev == ftxui::Event::Character('q') && im->input_enabled) {
-            // Only intercept 'q' if not focused on the input
-            return false; // let it through to the input component
+        if (ev == ftxui::Event::Custom) {
+            im->process_events();
+            return false; // let FTXUI redraw normally
         }
         return false;
     });
 
-    // Use the FTXUI Loop so we can do custom processing on each iteration.
-    {
-        ftxui::Loop loop(im->screen, with_keys);
-        while (!loop.HasQuitted()) {
-            // Drain the event queue and update state
-            im->process_events();
-            // Run one iteration of the FTXUI event loop (non-blocking)
-            loop.RunOnce();
-            // Small sleep to avoid busy-spinning
-            std::this_thread::sleep_for(std::chrono::milliseconds(16));
-        }
-    }
+    // Hand off to the standard FTXUI loop.  RunOnce() blocks on the event
+    // channel and wakes up whenever PostEvent(Custom) is called from a
+    // background thread, so no manual sleep/polling is needed.
+    im->screen->Loop(with_keys);
 }
 
 } // namespace peep

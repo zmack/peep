@@ -132,6 +132,12 @@ struct UIUserMessage {
     std::string content;
 };
 
+/// Notifies the UI of a tool execution or result (from a background thread).
+struct UIToolMessage {
+    std::string content;
+    uint8_t color{3}; ///< FTXUI Color::Palette16 index; 3=yellow, 2=green
+};
+
 /// Discriminated union of all possible UI events.
 using UIEvent = std::variant<
     UITokenEvent,
@@ -139,6 +145,7 @@ using UIEvent = std::variant<
     UIAgentFinished,
     UIError,
     UIOrchestratorDecision,
-    UIUserMessage>;
+    UIUserMessage,
+    UIToolMessage>;
 
 } // namespace peep

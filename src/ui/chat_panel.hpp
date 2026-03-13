@@ -28,7 +28,8 @@ struct ChatPanelState {
     std::vector<DisplayMessage> messages;  ///< finalized messages
     std::string pending_agent;             ///< currently streaming agent name
     std::string pending_text;              ///< accumulated streaming text
-    bool        streaming = false;
+    bool        streaming   = false;
+    bool        auto_scroll = true;        ///< follow new content; cleared on manual scroll-up
 };
 
 /// Create the chat panel component.
