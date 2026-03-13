@@ -49,12 +49,9 @@ struct App::Impl {
     // Thread-safe event queue — background threads push UIEvents here
     MessageQueue<UIEvent> event_queue;
 
-    // FTXUI screen — heap-allocated because ScreenInteractive is move-only
-    // (its task_receiver_ unique_ptr prevents copy/move after construction).
+    // FTXUI screen — heap-allocated via raw new because ScreenInteractive is
+    // not movable after its fields are initialised.
     ftxui::ScreenInteractive* screen = nullptr;
-    // Owner of the heap-allocated screen (raw memory so we can placement-new)
-    alignas(ftxui::ScreenInteractive) unsigned char screen_storage[sizeof(ftxui::ScreenInteractive)];
-    bool screen_constructed = false;
 
     // Whether the application should exit
     std::atomic<bool> quit_flag{false};
@@ -554,11 +551,21 @@ void App::post_event(UIEvent event) {
 void App::run() {
     Impl* im = impl_.get();
 
-    // Construct ScreenInteractive in pre-allocated storage using placement new.
-    // ScreenInteractive is move-only; we move into the storage we own.
-    auto tmp_screen = ftxui::ScreenInteractive::Fullscreen();
-    im->screen = new (&im->screen_storage) ftxui::ScreenInteractive(std::move(tmp_screen));
-    im->screen_constructed = true;
+    // Construct ScreenInteractive via operator new + factory
+    // (it has a private constructor but public factory functions returning by value;
+    //  we use a helper lambda to get a pointer to it on the heap).
+    im->screen = [] {
+        // This is a tricky situation: we can't copy or move ScreenInteractive,
+        // but the factory function returns by value (copy elision/NRVO applies).
+        // We store it as a local and take its address won't work either.
+        // The only portable solution: use Loop which only needs a pointer.
+        // We'll create a "screen holder" struct containing ScreenInteractive by value.
+        struct ScreenHolder {
+            ftxui::ScreenInteractive s = ftxui::ScreenInteractive::Fullscreen();
+        };
+        auto* holder = new ScreenHolder{};
+        return &holder->s;
+    }();
 
     // Build UI components
     auto chat   = MakeChatPanel(im->chat_state);
