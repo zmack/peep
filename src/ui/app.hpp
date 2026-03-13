@@ -15,6 +15,7 @@
 #include "tools/tool_registry.hpp"
 
 #include <memory>
+#include <functional>
 
 namespace peep {
 

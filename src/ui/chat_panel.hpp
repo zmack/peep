@@ -9,15 +9,36 @@
 #include "core/types.hpp"
 
 #include <ftxui/component/component.hpp>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace peep {
 
+/// A single finalized message displayed in the chat panel.
+struct DisplayMessage {
+    std::string agent_name;
+    std::string content;
+    std::string role;   ///< "user", "assistant", "system", "tool"
+    uint8_t     color;  ///< ftxui::Color::Palette16 index
+};
+
+/// Shared mutable state for the chat panel.
+struct ChatPanelState {
+    std::vector<DisplayMessage> messages;  ///< finalized messages
+    std::string pending_agent;             ///< currently streaming agent name
+    std::string pending_text;              ///< accumulated streaming text
+    bool        streaming = false;
+};
+
 /// Create the chat panel component.
 ///
-/// The returned ftxui::Component renders all messages stored in @p messages
-/// and supports scrolling via keyboard shortcuts.
+/// @param state  Shared pointer to the mutable chat state.  The component
+///               reads from this on every render; the App updates it from
+///               the event-processing loop.
+ftxui::Component MakeChatPanel(std::shared_ptr<ChatPanelState> state);
+
+/// Legacy overload retained for compilation compatibility.
 ftxui::Component MakeChatPanel(const std::vector<Message>* messages = nullptr);
 
 } // namespace peep
