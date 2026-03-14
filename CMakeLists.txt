@@ -5,6 +5,9 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Export compile command so clangd is happy
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # Compiler warnings
 add_compile_options(-Wall -Wextra -Wpedantic)
 
@@ -51,6 +54,7 @@ set(PEEP_SOURCES
     src/main.cpp
     src/config/config.cpp
     src/http/http_client.cpp
+    src/logging/logger.cpp
     src/http/sse_parser.cpp
     src/agent/agent.cpp
     src/agent/orchestrator.cpp
@@ -59,6 +63,7 @@ set(PEEP_SOURCES
     src/session/session.cpp
     src/ui/app.cpp
     src/ui/chat_panel.cpp
+    src/ui/markdown.cpp
     src/ui/input_panel.cpp
     src/ui/status_bar.cpp
 )

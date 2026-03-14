@@ -1,0 +1,12 @@
+CompileFlags:
+  Add:
+    - "-std=c++23"
+    - "-Wall"
+  Remove:
+    - "-W*"  # strip any flags clangd doesn't like
+
+Diagnostics:
+  UnusedIncludes: Strict
+
+InlayHints:
+  Enabled: Yes

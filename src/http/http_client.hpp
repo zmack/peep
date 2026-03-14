@@ -5,6 +5,7 @@
 ///        OpenRouter (OpenAI-compatible) API.  Uses standalone Asio + OpenSSL.
 
 #include "core/types.hpp"
+#include "logging/logger.hpp"
 
 #include <functional>
 #include <future>
@@ -42,6 +43,9 @@ public:
 
     /// Stop the io_context and join background threads.
     void stop();
+
+    /// Attach a logger; all subsequent requests will be logged.
+    void set_logger(std::shared_ptr<RequestLogger> logger);
 
     /// Begin a streaming chat completion request.
     ///

@@ -2,6 +2,7 @@
 /// @brief FTXUI chat panel component — scrollable, colour-coded message list.
 
 #include "ui/chat_panel.hpp"
+#include "ui/markdown.hpp"
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>
@@ -69,13 +70,14 @@ static ftxui::Element render_message(const DisplayMessage& msg) {
             }),
         });
     } else {
-        // Assistant message: "[AgentName] <content>" in the agent's colour
+        // Assistant message: "[AgentName] <content>" in the agent's colour,
+        // body rendered as Markdown.
         ftxui::Color agent_color = palette16_to_color(msg.color);
         return vbox({
             hbox({
                 text("[" + msg.agent_name + "] ") | color(agent_color) | bold,
             }),
-            paragraph(msg.content) | color(Color::White),
+            render_markdown(msg.content),
         });
     }
 }
@@ -83,13 +85,13 @@ static ftxui::Element render_message(const DisplayMessage& msg) {
 /// Build the in-progress streaming element: agent header, accumulated text,
 /// and a blinking block cursor at the end.
 static ftxui::Element render_pending(const std::string& agent_name,
-                                     const std::string& text) {
+                                     const std::string& content) {
     using namespace ftxui;
     return vbox({
         hbox({
             ftxui::text("[" + agent_name + "] ") | color(Color::GreenLight) | bold,
         }),
-        paragraph(text + "█") | color(Color::White),
+        render_markdown(content + "█"),
     });
 }
 

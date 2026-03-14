@@ -7,6 +7,7 @@
 
 #include "http/http_client.hpp"
 #include "http/sse_parser.hpp"
+#include "logging/logger.hpp"
 
 // Asio / SSL
 #include <asio.hpp>
@@ -97,11 +98,10 @@ nlohmann::json tools_to_json(const std::vector<ToolConfig>& tools) {
 // HTTP request builder
 // -------------------------------------------------------------------------
 
-/// Build the raw HTTP/1.1 POST request string for /api/v1/chat/completions.
-std::string build_request(
-    const std::string&             host,
-    const std::string&             path,
-    const std::string&             api_key,
+/// Build the JSON request body for /api/v1/chat/completions.
+/// Returns the nlohmann::json object so callers can both log (dump(2)) and
+/// send (dump()) without rebuilding the structure twice.
+nlohmann::json build_body(
     const std::string&             model,
     const std::vector<Message>&    messages,
     const std::vector<ToolConfig>& tools,
@@ -116,11 +116,19 @@ std::string build_request(
         body["tools"] = tools_to_json(tools);
     }
 
-    const std::string body_str = body.dump();
+    return body;
+}
+
+/// Build the raw HTTP/1.1 POST request string given a pre-serialised body.
+std::string build_request(
+    const std::string& host,
+    const std::string& path,
+    const std::string& api_key,
+    const std::string& body_str) {
 
     std::ostringstream req;
     req << "POST " << path << " HTTP/1.1\r\n"
-        << "Host: "           << host        << "\r\n"
+        << "Host: "           << host    << "\r\n"
         << "User-Agent: peep/1.0\r\n"
         << "Content-Type: application/json\r\n"
         << "Authorization: Bearer " << api_key << "\r\n"
@@ -278,14 +286,18 @@ public:
         std::string          request_str,
         bool                 streaming,
         Callback             callback,
-        std::shared_ptr<std::promise<std::string>> sync_promise = nullptr)
+        std::shared_ptr<std::promise<std::string>> sync_promise = nullptr,
+        std::shared_ptr<RequestLogger>             logger       = nullptr,
+        int                                        log_index    = 0)
         : resolver_(io_ctx)
         , ssl_stream_(io_ctx, ssl_ctx)
         , host_(std::move(host))
         , request_str_(std::move(request_str))
         , streaming_(streaming)
         , callback_(std::move(callback))
-        , sync_promise_(std::move(sync_promise)) {}
+        , sync_promise_(std::move(sync_promise))
+        , logger_(std::move(logger))
+        , log_index_(log_index) {}
 
     void start() {
         auto self = shared_from_this();
@@ -309,6 +321,8 @@ private:
     bool                                       streaming_;
     Callback                                   callback_;
     std::shared_ptr<std::promise<std::string>> sync_promise_;
+    std::shared_ptr<RequestLogger>             logger_;
+    int                                        log_index_{0};
     SSEParser                                  sse_parser_;
     // HTTP response state
     int         http_status_{0};
@@ -320,6 +334,9 @@ private:
 
     // For chunked decoding
     std::string chunk_decode_buf_;
+
+    // Accumulates decoded SSE text for logging (streaming mode only)
+    std::string log_buf_;
 
     // -----------------------------------------------------------------------
 
@@ -439,8 +456,8 @@ private:
         }
         headers_done_ = true;
 
-        // If HTTP error, read and forward the error body
-        if (http_status_ >= 400) {
+        // Non-2xx responses (redirects, client/server errors): collect body and fail.
+        if (http_status_ < 200 || http_status_ >= 300) {
             read_error_body();
             return;
         }
@@ -572,6 +589,7 @@ private:
     }
 
     void feed_sse(const std::string& data) {
+        log_buf_ += data;
         sse_parser_.feed(data);
         for (auto& ev : sse_parser_.get_events()) {
             if (ev.data == "[DONE]") {
@@ -610,6 +628,9 @@ private:
         if (finished_) return;
         finished_ = true;
         if (streaming_) {
+            if (logger_ && logger_->is_open()) {
+                logger_->write_response(log_index_, log_buf_);
+            }
             if (callback_) callback_(StreamDone{});
         } else {
             // Non-streaming: parse the full response body
@@ -618,6 +639,9 @@ private:
     }
 
     void finish_sync() {
+        if (logger_ && logger_->is_open()) {
+            logger_->write_response(log_index_, response_body_);
+        }
         try {
             auto j = nlohmann::json::parse(response_body_);
             if (j.contains("error")) {
@@ -625,7 +649,8 @@ private:
                 fail_sync(msg);
                 return;
             }
-            std::string content = j["choices"][0]["message"]["content"].get<std::string>();
+            const auto& content_val = j["choices"][0]["message"]["content"];
+        std::string content = content_val.is_string() ? content_val.get<std::string>() : "";
             if (sync_promise_) {
                 sync_promise_->set_value(std::move(content));
             } else if (callback_) {
@@ -640,6 +665,11 @@ private:
     void on_error(const std::string& msg) {
         if (finished_) return;
         finished_ = true;
+        // Log whatever body was accumulated before the error.
+        if (logger_ && logger_->is_open()) {
+            const std::string& body = !response_body_.empty() ? response_body_ : log_buf_;
+            logger_->write_response(log_index_, "[ERROR] " + msg + "\n" + body);
+        }
         if (streaming_) {
             if (callback_) callback_(StreamError{msg});
         } else {
@@ -678,6 +708,8 @@ struct AsyncHttpClient::Impl {
     std::unique_ptr<WorkGuard> work_guard;
 
     std::vector<std::thread> threads;
+
+    std::shared_ptr<RequestLogger> logger;
 
     Impl() = default;
 };
@@ -757,6 +789,10 @@ void AsyncHttpClient::stop() {
     impl_->threads.clear();
 }
 
+void AsyncHttpClient::set_logger(std::shared_ptr<RequestLogger> logger) {
+    impl_->logger = std::move(logger);
+}
+
 // ---------------------------------------------------------------------------
 // chat_completion  (streaming)
 // ---------------------------------------------------------------------------
@@ -768,8 +804,15 @@ void AsyncHttpClient::chat_completion(
     StreamCallback                 callback) {
 
     const std::string path = impl_->path_prefix + "/chat/completions";
-    std::string req_str = build_request(
-        impl_->host, path, impl_->api_key, model, messages, tools, /*stream=*/true);
+    auto body_json = build_body(model, messages, tools, /*stream=*/true);
+
+    int log_idx = 0;
+    if (impl_->logger && impl_->logger->is_open()) {
+        log_idx = impl_->logger->next_index();
+        impl_->logger->write_request(log_idx, body_json.dump(2));
+    }
+
+    std::string req_str = build_request(impl_->host, path, impl_->api_key, body_json.dump());
 
     auto conn = std::make_shared<HttpsConnection>(
         impl_->io_ctx,
@@ -778,7 +821,9 @@ void AsyncHttpClient::chat_completion(
         std::move(req_str),
         /*streaming=*/true,
         std::move(callback),
-        /*sync_promise=*/nullptr);
+        /*sync_promise=*/nullptr,
+        impl_->logger,
+        log_idx);
 
     asio::post(impl_->io_ctx, [conn] { conn->start(); });
 }
@@ -796,8 +841,15 @@ std::future<std::string> AsyncHttpClient::chat_completion_sync(
     auto future  = promise->get_future();
 
     const std::string path = impl_->path_prefix + "/chat/completions";
-    std::string req_str = build_request(
-        impl_->host, path, impl_->api_key, model, messages, tools, /*stream=*/false);
+    auto body_json = build_body(model, messages, tools, /*stream=*/false);
+
+    int log_idx = 0;
+    if (impl_->logger && impl_->logger->is_open()) {
+        log_idx = impl_->logger->next_index();
+        impl_->logger->write_request(log_idx, body_json.dump(2));
+    }
+
+    std::string req_str = build_request(impl_->host, path, impl_->api_key, body_json.dump());
 
     auto conn = std::make_shared<HttpsConnection>(
         impl_->io_ctx,
@@ -806,7 +858,9 @@ std::future<std::string> AsyncHttpClient::chat_completion_sync(
         std::move(req_str),
         /*streaming=*/false,
         /*callback=*/nullptr,
-        /*sync_promise=*/promise);
+        /*sync_promise=*/promise,
+        impl_->logger,
+        log_idx);
 
     asio::post(impl_->io_ctx, [conn] { conn->start(); });
 

@@ -1,15 +1,15 @@
 # Peep Configuration
 
 [orchestrator]
-model = "openai/gpt-4o"
-system_prompt = """You are the orchestrator for a multi-agent conversation. Given the conversation history and list of available agents, decide which agent should respond next. Call on the agent you think is likely to make the conversation most lively without calling on any one agent too much. Never call on the same agent consecutively. Output ONLY valid JSON: {"next_agent": "agent_name", "reason": "brief reason"}. Output {"next_agent": "user", "reason": "..."} to yield back to the user for input."""
+model = "anthropic/claude-haiku-4.5"
+system_prompt = """You are the orchestrator for a multi-agent conversation. Given the conversation history and list of available agents, decide which agent should respond next. Call on the agent you think is likely to make the conversation most lively without calling on any one agent too much. Do not call on the same agent in a row. Output ONLY valid JSON: {"next_agent": "agent_name", "reason": "brief reason"}. Output {"next_agent": "user", "reason": "..."} to yield back to the user for input."""
 max_history_messages = 50
 
 [[agents]]
 name = "researcher"
 description = "Expert at finding and synthesizing information"
 system_prompt = "You are a research specialist. You find, analyze, and synthesize information thoroughly and accurately."
-model = "openai/gpt-4o"
+model = "anthropic/claude-haiku-4.5"
 color = 2  # green
 
 [[agents]]
@@ -23,14 +23,14 @@ color = 5  # green
 name = "critic"
 description = "Reviews and challenges ideas for quality"
 system_prompt = "You are a critical thinker. You review ideas, find flaws, and suggest improvements. Be constructive but thorough."
-model = "openai/gpt-4o"
+model = "anthropic/claude-haiku-4.5"
 color = 3  # yellow
 
 [[agents]]
 name = "writer"
 description = "Crafts clear, well-structured text"
 system_prompt = "You are a skilled writer. You take ideas and feedback and produce clear, well-structured, engaging text."
-model = "openai/gpt-4o"
+model = "anthropic/claude-haiku-4.5"
 color = 4  # blue
 
 [[agents]]
@@ -40,18 +40,3 @@ system_prompt = "You are an absolute asshat. You just say random shit all the fu
 model = "openai/gpt-4o"
 color = 4  # blue
 
-[[tools]]
-name = "shell"
-description = "Execute a shell command and return its output"
-parameters_schema = '{"type": "object", "properties": {"command": {"type": "string", "description": "The shell command to execute"}}, "required": ["command"]}'
-command = "sh -c \"$TOOL_ARG_command\""
-timeout_seconds = 30
-confirm_before_execute = true
-
-[[tools]]
-name = "read_file"
-description = "Read the contents of a file"
-parameters_schema = '{"type": "object", "properties": {"path": {"type": "string", "description": "Path to the file to read"}}, "required": ["path"]}'
-command = "cat \"$TOOL_ARG_path\""
-timeout_seconds = 10
-confirm_before_execute = false

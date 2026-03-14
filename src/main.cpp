@@ -11,6 +11,7 @@
 #include "core/message_queue.hpp"
 #include "core/types.hpp"
 #include "http/http_client.hpp"
+#include "logging/logger.hpp"
 #include "session/session.hpp"
 #include "tools/tool_registry.hpp"
 #include "ui/app.hpp"
@@ -194,6 +195,15 @@ int main(int argc, char* argv[]) {
             }
         } else {
             session = peep::Session{config_path};
+        }
+
+        // Attach request/response logger now that we have the session ID.
+        auto logger = std::make_shared<peep::RequestLogger>();
+        try {
+            logger->init(session.id(), "logs");
+            http_client.set_logger(logger);
+        } catch (const std::exception& e) {
+            std::cerr << "Warning: could not initialise request logger: " << e.what() << "\n";
         }
 
         // --- Run the TUI ----------------------------------------------------
