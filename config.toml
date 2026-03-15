@@ -1,9 +1,10 @@
 # Peep Configuration
 
 [orchestrator]
-model = "anthropic/claude-haiku-4.5"
-system_prompt = """You are the orchestrator for a multi-agent conversation. Given the conversation history and list of available agents, decide which agent should respond next. Call on the agent you think is likely to make the conversation most lively without calling on any one agent too much. Do not call on the same agent in a row. Output ONLY valid JSON: {"next_agent": "agent_name", "reason": "brief reason"}. Output {"next_agent": "user", "reason": "..."} to yield back to the user for input."""
+model = "anthropic/claude-sonnet-4-5"
+system_prompt = """You are the orchestrator for a multi-agent conversation. Given the conversation history and list of available agents, decide which agent should respond next. Call on the agent you think is likely to make the conversation most lively without calling on any one agent too much. Do not call on the same agent in a row. Let agents discuss and build on each other's responses for several turns before yielding back to the user. Only output {"next_agent": "user", "reason": "..."} when the agents have thoroughly explored the topic. Output ONLY valid JSON: {"next_agent": "agent_name", "reason": "brief reason"}."""
 max_history_messages = 50
+min_agent_turns = 3
 
 [[agents]]
 name = "researcher"

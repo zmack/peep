@@ -56,6 +56,7 @@ struct OrchestratorConfig {
     std::string model;                   ///< Model used for orchestration decisions
     std::string system_prompt;           ///< System prompt for the orchestrator
     int max_history_messages{50};        ///< Max history messages sent per call
+    int min_agent_turns{1};             ///< Minimum agent turns before yielding to user
 };
 
 /// Top-level application configuration.

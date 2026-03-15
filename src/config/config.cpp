@@ -59,6 +59,9 @@ AppConfig parse_config(const std::string& path) {
         if (auto v = orch->get_as<int64_t>("max_history_messages")) {
             cfg.orchestrator.max_history_messages = static_cast<int>(v->get());
         }
+        if (auto v = orch->get_as<int64_t>("min_agent_turns")) {
+            cfg.orchestrator.min_agent_turns = static_cast<int>(v->get());
+        }
     } else {
         throw std::runtime_error("Config error: [orchestrator] section is required");
     }

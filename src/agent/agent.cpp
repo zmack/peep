@@ -9,14 +9,12 @@ Agent::Agent(AgentConfig config)
     : config_(std::move(config)) {}
 
 void Agent::generate_response(
-    Conversation& conversation,
-    AsyncHttpClient& client,
-    const std::vector<ToolConfig>& tools,
+    Conversation&                    conversation,
+    AsyncHttpClient&                 client,
+    const std::vector<ToolConfig>&   tools,
+    const std::vector<AgentConfig>&  all_agents,
     std::function<void(StreamEvent)> callback) {
-    // Build the message list for this agent
-    auto messages = conversation.get_history_for_agent(config_);
-
-    // Delegate to the HTTP client for streaming
+    auto messages = conversation.get_history_for_agent(config_, all_agents);
     client.chat_completion(config_.model, messages, tools, std::move(callback));
 }
 

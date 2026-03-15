@@ -3,6 +3,7 @@
 
 #include "backend/conversation_engine.hpp"
 
+#include <algorithm>
 #include <future>
 #include <string>
 #include <unordered_map>
@@ -48,25 +49,44 @@ void ConversationEngine::run_turn() {
         return;
     }
 
+    const int min_turns = config_.orchestrator.min_agent_turns;
+    int turns_completed = 0;
+    int yield_retries   = 0;
+
     while (true) {
         // 1. Notify observer that the orchestrator is deciding
         observer_.on_orchestrator_deciding();
 
         // 2. Ask orchestrator which agent speaks next
+        const int turns_remaining = std::max(0, min_turns - turns_completed);
         std::string chosen;
         try {
             auto fut = orchestrator_->decide_next_agent(
-                session_.conversation(), client_, a_configs);
+                session_.conversation(), client_, a_configs, turns_remaining);
             chosen = fut.get();
         } catch (const std::exception& ex) {
             observer_.on_error(std::string("Orchestrator error: ") + ex.what());
             return;
         }
 
-        // 3. Yield back to user if orchestrator says so
+        // 3. Yield back to user if orchestrator says so — but only after min_turns
         if (chosen == "user" || chosen.empty()) {
-            observer_.on_yield_to_user();
-            return;
+            if (turns_completed < min_turns) {
+                // Orchestrator ignored the "don't yield yet" instruction.
+                // Retry once; if it yields again, pick an agent ourselves so we
+                // don't burn more API calls.
+                if (++yield_retries == 1) {
+                    continue;
+                }
+                // Pick the agent that has spoken least recently (round-robin fallback)
+                chosen = a_configs[turns_completed % a_configs.size()].name;
+                yield_retries = 0;
+            } else {
+                observer_.on_yield_to_user();
+                return;
+            }
+        } else {
+            yield_retries = 0;
         }
 
         // 4. Notify of decision
@@ -93,6 +113,7 @@ void ConversationEngine::run_turn() {
             session_.conversation(),
             client_,
             config_.tools,
+            a_configs,
             [this, chosen, tool_calls_buf, response_buf,
              prom = done_promise](StreamEvent ev) mutable {
                 try {
@@ -145,6 +166,8 @@ void ConversationEngine::run_turn() {
 
         // 10. Notify that agent finished
         observer_.on_agent_finished(chosen, full_response);
+
+        ++turns_completed;
 
         // 11. Handle tool calls
         if (!pending_tool_calls.empty()) {

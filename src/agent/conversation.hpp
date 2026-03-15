@@ -36,9 +36,15 @@ public:
 
     /// Return a view of the history formatted for a specific agent.
     ///
-    /// Prepends the agent's system prompt as a "system" role message and
-    /// respects any agent-specific filtering rules.
-    [[nodiscard]] std::vector<Message> get_history_for_agent(const AgentConfig& agent) const;
+    /// Prepends the agent's system prompt as a "system" role message,
+    /// adds a multi-agent context preamble listing all participants,
+    /// and remaps other agents' messages to role "user" with [name]: prefix.
+    ///
+    /// @param agent   The agent whose perspective we are building history for.
+    /// @param all_agents  All agents in the session (used for context preamble).
+    [[nodiscard]] std::vector<Message> get_history_for_agent(
+        const AgentConfig&              agent,
+        const std::vector<AgentConfig>& all_agents) const;
 
     /// Number of messages currently stored.
     [[nodiscard]] std::size_t size() const;
