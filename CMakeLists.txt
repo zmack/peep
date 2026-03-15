@@ -120,3 +120,50 @@ target_link_libraries(peep-headless PRIVATE
     nlohmann_json::nlohmann_json
     tomlplusplus::tomlplusplus
 )
+
+# ===========================================================================
+# Tests (Catch2 v3)
+# ===========================================================================
+
+FetchContent_Declare(
+    Catch2
+    GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+    GIT_TAG        v3.7.1
+)
+FetchContent_MakeAvailable(Catch2)
+
+enable_testing()
+include(CTest)
+include(Catch)
+
+# Sources that are safe to test without OpenSSL / HTTP / FTXUI
+set(PEEP_TESTABLE_SOURCES
+    src/http/sse_parser.cpp
+    src/agent/conversation.cpp
+    src/session/session.cpp
+    src/tools/tool_registry.cpp
+)
+
+function(peep_test target_name source)
+    add_executable(${target_name} ${source} ${PEEP_TESTABLE_SOURCES})
+    target_include_directories(${target_name} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${asio_SOURCE_DIR}/asio/include
+    )
+    target_compile_definitions(${target_name} PRIVATE
+        ASIO_STANDALONE
+        ASIO_NO_DEPRECATED
+    )
+    target_link_libraries(${target_name} PRIVATE
+        Catch2::Catch2WithMain
+        nlohmann_json::nlohmann_json
+        tomlplusplus::tomlplusplus
+    )
+    catch_discover_tests(${target_name})
+endfunction()
+
+peep_test(test_sse_parser    tests/test_sse_parser.cpp)
+peep_test(test_conversation  tests/test_conversation.cpp)
+peep_test(test_session       tests/test_session.cpp)
+peep_test(test_dotenv        tests/test_dotenv.cpp)
+peep_test(test_tool_registry tests/test_tool_registry.cpp)
