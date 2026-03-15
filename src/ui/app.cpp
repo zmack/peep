@@ -14,7 +14,9 @@
 #include <ftxui/dom/elements.hpp>
 
 #include <atomic>
+#include <iomanip>
 #include <memory>
+#include <sstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -111,6 +113,10 @@ struct App::Impl : IConversationObserver {
 
     void on_tool_result(const std::string& result) override {
         post_and_refresh(UIToolMessage{"Result: " + result, 2});
+    }
+
+    void on_usage(const std::string& agent_name, const UsageStats& usage) override {
+        post_and_refresh(UIUsageEvent{agent_name, usage});
     }
 
     bool on_tool_confirm(const std::string& tool_name,
@@ -221,12 +227,32 @@ struct App::Impl : IConversationObserver {
     }
 
     void handle_event(UIToolMessage& e) {
+        if (e.content.empty()) return;
         DisplayMessage dm;
         dm.agent_name = "tool";
         dm.content    = e.content;
         dm.role       = "tool";
         dm.color      = e.color;
         push_display_message(std::move(dm));
+    }
+
+    void handle_event(UIUsageEvent& e) {
+        // Update running session cost in status bar
+        status_state->session_cost += e.usage.cost;
+
+        // Show per-turn cost as a dim system message (skip orchestrator noise)
+        if (e.agent_name != "orchestrator" && e.usage.cost > 0.0) {
+            std::ostringstream oss;
+            oss << std::fixed << std::setprecision(4) << e.usage.cost;
+            DisplayMessage dm;
+            dm.agent_name = "system";
+            dm.content    = "$" + oss.str() + "  (" +
+                            std::to_string(e.usage.prompt_tokens) + " in / " +
+                            std::to_string(e.usage.completion_tokens) + " out)";
+            dm.role  = "system";
+            dm.color = 8; // gray
+            push_display_message(std::move(dm));
+        }
     }
 
     // ---------------------------------------------------------------------------

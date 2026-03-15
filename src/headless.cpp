@@ -30,6 +30,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <string>
 
@@ -43,6 +44,8 @@ class StdoutObserver : public peep::IConversationObserver {
 public:
     explicit StdoutObserver(bool interactive_confirm)
         : interactive_confirm_(interactive_confirm) {}
+
+    double session_cost() const { return session_cost_; }
 
     void on_orchestrator_deciding() override {
         std::cout << "\n[orchestrator] deciding...\n" << std::flush;
@@ -76,6 +79,16 @@ public:
         return !answer.empty() && (answer[0] == 'y' || answer[0] == 'Y');
     }
 
+    void on_usage(const std::string& agent_name, const peep::UsageStats& usage) override {
+        session_cost_ += usage.cost;
+        if (agent_name != "orchestrator" && usage.cost > 0.0) {
+            std::cout << std::fixed << std::setprecision(4)
+                      << "[cost] $" << usage.cost
+                      << "  (" << usage.prompt_tokens << " in / "
+                      << usage.completion_tokens << " out)\n" << std::flush;
+        }
+    }
+
     void on_tool_executing(const std::string& tool_name,
                            const std::string& arguments) override {
         std::cout << "[tool] " << tool_name << "(" << arguments << ")\n" << std::flush;
@@ -94,7 +107,8 @@ public:
     }
 
 private:
-    bool interactive_confirm_;
+    bool   interactive_confirm_;
+    double session_cost_{0.0};
 };
 
 // ---------------------------------------------------------------------------
@@ -262,6 +276,12 @@ int main(int argc, char* argv[]) {
         while (std::getline(std::cin, line)) {
             if (line.empty()) continue;
             if (!send_message(line)) break;
+        }
+
+        // Print session cost total
+        if (observer.session_cost() > 0.0) {
+            std::cout << std::fixed << std::setprecision(4)
+                      << "\n[session total] $" << observer.session_cost() << "\n";
         }
 
         // Persist session

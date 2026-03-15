@@ -31,9 +31,9 @@ public:
     /// @param agents           List of available agents to route to.
     /// @param turns_remaining  Minimum additional agent turns still required.
     ///                         When > 0, "user" is excluded from the prompt.
-    /// @return                 A future resolving to the chosen agent's name,
-    ///                         or "user" to yield back to the user.
-    std::future<std::string> decide_next_agent(
+    /// @return  A future resolving to {chosen_agent_name, usage}.
+    ///          chosen_agent_name is "user" to yield back to the user.
+    std::future<std::pair<std::string, UsageStats>> decide_next_agent(
         Conversation&                   conversation,
         AsyncHttpClient&                client,
         const std::vector<AgentConfig>& agents,

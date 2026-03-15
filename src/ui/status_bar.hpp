@@ -18,6 +18,7 @@ struct StatusBarState {
     std::string session_name;     ///< session ID or name
     int         message_count{0}; ///< number of messages in the conversation
     std::string current_model;    ///< model name currently in use
+    double      session_cost{0.0}; ///< running total cost in USD for this session
 };
 
 /// Create the status bar component.

@@ -63,7 +63,9 @@ void ConversationEngine::run_turn() {
         try {
             auto fut = orchestrator_->decide_next_agent(
                 session_.conversation(), client_, a_configs, turns_remaining);
-            chosen = fut.get();
+            auto [name, orch_usage] = fut.get();
+            chosen = std::move(name);
+            observer_.on_usage("orchestrator", orch_usage);
         } catch (const std::exception& ex) {
             observer_.on_error(std::string("Orchestrator error: ") + ex.what());
             return;
@@ -108,13 +110,14 @@ void ConversationEngine::run_turn() {
         auto done_future   = done_promise->get_future();
         auto tool_calls_buf = std::make_shared<std::unordered_map<std::string, ToolCall>>();
         auto response_buf   = std::make_shared<std::string>();
+        auto usage_buf      = std::make_shared<UsageStats>();
 
         agent.generate_response(
             session_.conversation(),
             client_,
             config_.tools,
             a_configs,
-            [this, chosen, tool_calls_buf, response_buf,
+            [this, chosen, tool_calls_buf, response_buf, usage_buf,
              prom = done_promise](StreamEvent ev) mutable {
                 try {
                     if (std::holds_alternative<TokenDelta>(ev)) {
@@ -128,6 +131,9 @@ void ConversationEngine::run_turn() {
                         tc.id = tcd.id;
                         if (!tcd.name.empty()) tc.function_name = tcd.name;
                         tc.arguments += tcd.arguments_chunk;
+
+                    } else if (std::holds_alternative<StreamUsage>(ev)) {
+                        *usage_buf = std::get<StreamUsage>(ev).stats;
 
                     } else if (std::holds_alternative<StreamDone>(ev)) {
                         try { prom->set_value(); } catch (...) {}
@@ -164,8 +170,9 @@ void ConversationEngine::run_turn() {
             session_.add_message(std::move(assistant_msg));
         }
 
-        // 10. Notify that agent finished
+        // 10. Notify that agent finished + report usage
         observer_.on_agent_finished(chosen, full_response);
+        observer_.on_usage(chosen, *usage_buf);
 
         ++turns_completed;
 

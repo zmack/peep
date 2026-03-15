@@ -67,6 +67,10 @@ public:
     /// A tool finished with @p result.
     virtual void on_tool_result(const std::string& result) = 0;
 
+    /// Usage stats for a completed API call.
+    /// @p agent_name is "orchestrator" for routing calls.
+    virtual void on_usage(const std::string& agent_name, const UsageStats& usage) = 0;
+
     /// The engine yielded back to the user (orchestrator returned "user").
     virtual void on_yield_to_user() = 0;
 
