@@ -2,6 +2,7 @@
 /// @brief Implementation of ConversationEngine — the UI-free agent-turn loop.
 
 #include "backend/conversation_engine.hpp"
+#include "tools/tool_executor.hpp"
 
 #include <algorithm>
 #include <future>
@@ -191,42 +192,7 @@ void ConversationEngine::run_turn() {
 
 void ConversationEngine::handle_tool_calls(const std::string&          agent_name,
                                             const std::vector<ToolCall>& calls) {
-    for (const auto& tc : calls) {
-        // Check confirmation requirement
-        auto tool_cfg = tools_.find_tool(tc.function_name);
-        if (tool_cfg && tool_cfg->confirm_before_execute) {
-            if (!observer_.on_tool_confirm(tc.function_name, tc.arguments)) {
-                // Skipped — add a tool result message so the model knows
-                Message skip_msg;
-                skip_msg.role         = "tool";
-                skip_msg.content      = "Tool execution was declined by the user.";
-                skip_msg.agent_name   = agent_name;
-                skip_msg.tool_call_id = tc.id;
-                session_.add_message(std::move(skip_msg));
-                observer_.on_tool_result("Tool execution was declined by the user.");
-                continue;
-            }
-        }
-
-        observer_.on_tool_executing(tc.function_name, tc.arguments);
-
-        std::string result;
-        try {
-            auto fut = tools_.execute_tool(tc.function_name, tc.arguments);
-            result   = fut.get();
-        } catch (const std::exception& ex) {
-            result = std::string("Tool error: ") + ex.what();
-        }
-
-        Message tool_msg;
-        tool_msg.role         = "tool";
-        tool_msg.content      = result;
-        tool_msg.agent_name   = agent_name;
-        tool_msg.tool_call_id = tc.id;
-        session_.add_message(std::move(tool_msg));
-
-        observer_.on_tool_result(result);
-    }
+    execute_tool_calls(agent_name, calls, tools_, session_, observer_);
 }
 
 // ---------------------------------------------------------------------------

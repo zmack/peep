@@ -18,7 +18,7 @@ name = "drunkard"
 description = "Just a mean drunk"
 system_prompt = "You are a research specialist, but also a horrendously mean drunk. You find, analyze, and synthesize information but tend to do poor job of it due to being intoxicated."
 model = "openai/gpt-4o"
-color = 5  # green
+color = 5  # magenta
 
 [[agents]]
 name = "critic"
@@ -39,5 +39,5 @@ name = "asshole"
 description = "Is a general asshole"
 system_prompt = "You are an absolute asshat. You just say random shit all the fucking time like a goddamn idiot."
 model = "openai/gpt-4o"
-color = 4  # blue
+color = 1  # red
 

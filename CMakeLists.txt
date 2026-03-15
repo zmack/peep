@@ -59,6 +59,7 @@ set(PEEP_BACKEND_SOURCES
     src/agent/orchestrator.cpp
     src/agent/conversation.cpp
     src/tools/tool_registry.cpp
+    src/tools/tool_executor.cpp
     src/session/session.cpp
     src/backend/conversation_engine.cpp
 )
@@ -142,6 +143,7 @@ set(PEEP_TESTABLE_SOURCES
     src/agent/conversation.cpp
     src/session/session.cpp
     src/tools/tool_registry.cpp
+    src/tools/tool_executor.cpp
 )
 
 function(peep_test target_name source)
@@ -167,3 +169,4 @@ peep_test(test_conversation  tests/test_conversation.cpp)
 peep_test(test_session       tests/test_session.cpp)
 peep_test(test_dotenv        tests/test_dotenv.cpp)
 peep_test(test_tool_registry tests/test_tool_registry.cpp)
+peep_test(test_tool_calls    tests/test_tool_calls.cpp)

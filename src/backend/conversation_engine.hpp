@@ -11,6 +11,7 @@
 #include "agent/agent.hpp"
 #include "agent/conversation.hpp"
 #include "agent/orchestrator.hpp"
+#include "backend/observer.hpp"
 #include "core/types.hpp"
 #include "http/http_client.hpp"
 #include "session/session.hpp"
@@ -23,60 +24,6 @@
 #include <vector>
 
 namespace peep {
-
-// ---------------------------------------------------------------------------
-// IConversationObserver — implement to receive backend events
-// ---------------------------------------------------------------------------
-
-/// Pure interface for receiving events from ConversationEngine.
-/// All methods are called from the background thread that drives the engine.
-/// Implementations must be thread-safe if they touch shared state.
-class IConversationObserver {
-public:
-    virtual ~IConversationObserver() = default;
-
-    /// The orchestrator is deciding which agent to route to.
-    virtual void on_orchestrator_deciding() = 0;
-
-    /// The orchestrator chose @p agent_name to respond next.
-    virtual void on_orchestrator_decision(const std::string& agent_name) = 0;
-
-    /// Agent @p agent_name has started generating a response.
-    virtual void on_agent_started(const std::string& agent_name) = 0;
-
-    /// A streaming token arrived from @p agent_name.
-    virtual void on_token(const std::string& agent_name, const std::string& token) = 0;
-
-    /// Agent @p agent_name finished; @p full_response is the complete text.
-    virtual void on_agent_finished(const std::string& agent_name,
-                                   const std::string& full_response) = 0;
-
-    /// Called before executing a tool that has confirm_before_execute = true.
-    /// Return true to allow execution, false to skip it.
-    /// Default implementation allows all tools (safe for headless/automated use).
-    virtual bool on_tool_confirm(const std::string& tool_name,
-                                 const std::string& arguments) {
-        (void)tool_name; (void)arguments;
-        return true;
-    }
-
-    /// A tool is about to be executed.
-    virtual void on_tool_executing(const std::string& tool_name,
-                                   const std::string& arguments) = 0;
-
-    /// A tool finished with @p result.
-    virtual void on_tool_result(const std::string& result) = 0;
-
-    /// Usage stats for a completed API call.
-    /// @p agent_name is "orchestrator" for routing calls.
-    virtual void on_usage(const std::string& agent_name, const UsageStats& usage) = 0;
-
-    /// The engine yielded back to the user (orchestrator returned "user").
-    virtual void on_yield_to_user() = 0;
-
-    /// A fatal error occurred; the turn was aborted.
-    virtual void on_error(const std::string& message) = 0;
-};
 
 // ---------------------------------------------------------------------------
 // ConversationEngine
