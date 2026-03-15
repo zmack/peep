@@ -40,3 +40,17 @@ description = "Loudmouthed and belligerent; has opinions and no filter"
 system_prompt_file = "prompts/asshole.md"
 model = "openai/gpt-4o"
 color = 1  # red
+
+[[agents]]
+name = "historian"
+description = "Grounds everything in precedent; finds the pattern or honestly calls it novel"
+system_prompt_file = "prompts/historian.md"
+model = "anthropic/claude-haiku-4.5"
+color = 6  # cyan
+
+[[agents]]
+name = "doomer"
+description = "Earned pessimist; finds where optimistic arguments break down"
+system_prompt_file = "prompts/doomer.md"
+model = "anthropic/claude-haiku-4.5"
+color = 9  # bright red
