@@ -49,9 +49,8 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(tomlplusplus)
 
-# Collect all source files
-set(PEEP_SOURCES
-    src/main.cpp
+# Backend sources shared between peep and peep-headless (no FTXUI)
+set(PEEP_BACKEND_SOURCES
     src/config/config.cpp
     src/http/http_client.cpp
     src/logging/logger.cpp
@@ -61,6 +60,13 @@ set(PEEP_SOURCES
     src/agent/conversation.cpp
     src/tools/tool_registry.cpp
     src/session/session.cpp
+    src/backend/conversation_engine.cpp
+)
+
+# Full TUI binary
+set(PEEP_SOURCES
+    src/main.cpp
+    ${PEEP_BACKEND_SOURCES}
     src/ui/app.cpp
     src/ui/chat_panel.cpp
     src/ui/markdown.cpp
@@ -88,4 +94,29 @@ target_link_libraries(peep PRIVATE
     ftxui::screen
     ftxui::dom
     ftxui::component
+)
+
+# Headless binary — no FTXUI, suitable for automated testing
+set(PEEP_HEADLESS_SOURCES
+    src/headless.cpp
+    ${PEEP_BACKEND_SOURCES}
+)
+
+add_executable(peep-headless ${PEEP_HEADLESS_SOURCES})
+
+target_include_directories(peep-headless PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${asio_SOURCE_DIR}/asio/include
+)
+
+target_compile_definitions(peep-headless PRIVATE
+    ASIO_STANDALONE
+    ASIO_NO_DEPRECATED
+)
+
+target_link_libraries(peep-headless PRIVATE
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    nlohmann_json::nlohmann_json
+    tomlplusplus::tomlplusplus
 )
