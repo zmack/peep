@@ -1,0 +1,65 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  clang-format:
+    name: clang-format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang-format
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y clang-format
+
+      - name: Check formatting
+        run: |
+          find src tests -name '*.cpp' -o -name '*.hpp' | sort \
+            | xargs clang-format --dry-run --Werror --style=file
+        # If this fails, run locally:
+        #   find src tests -name '*.cpp' -o -name '*.hpp' | xargs clang-format -i --style=file
+
+  clang-tidy:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y \
+            cmake ninja-build \
+            libssl-dev \
+            clang-tidy \
+            clang  # use clang for better clang-tidy integration
+
+      - name: Configure (generate compile_commands.json)
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++
+
+      - name: Fetch dependencies (headers only, no build needed)
+        run: cmake --build build --target peep-web --config Debug -- -j$(nproc) 2>/dev/null || \
+             cmake --build build -j$(nproc)
+        # We build once so FetchContent populates all include paths in
+        # compile_commands.json before clang-tidy runs.
+
+      - name: Run clang-tidy
+        run: |
+          # Collect all project source files (exclude generated/third-party build artifacts)
+          find src -name '*.cpp' | sort > /tmp/sources.txt
+          cat /tmp/sources.txt
+          xargs clang-tidy \
+            -p build \
+            --config-file=.clang-tidy \
+            < /tmp/sources.txt

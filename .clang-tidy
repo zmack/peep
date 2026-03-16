@@ -1,0 +1,46 @@
+---
+# clang-tidy configuration for peep
+#
+# Philosophy: catch real bugs and enforce modern C++23 idioms.
+# Noisy stylistic checks and checks that conflict with the codebase
+# conventions are explicitly disabled.
+
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  performance-*,
+  readability-*,
+  -readability-magic-numbers,
+  -readability-identifier-length,
+  -readability-named-parameter,
+  misc-*,
+  -misc-non-private-member-variables-in-classes,
+
+# Treat all enabled checks as errors in CI.
+WarningsAsErrors: '*'
+
+# Only diagnose issues in our own headers, not in third-party deps
+# fetched into the build directory.
+HeaderFilterRegex: '.*/src/.*\.hpp$'
+
+# Use the project .clang-format file for suggested fixes.
+FormatStyle: file
+
+CheckOptions:
+  # modernize: use = default / = delete
+  - key: modernize-use-default-member-init.UseAssignment
+    value: 'true'
+
+  # readability: require explicit type for range-for when it aids clarity
+  - key: readability-qualified-auto.AddConstToQualified
+    value: 'true'
+
+  # performance: warn on copies of non-trivial types in range-for
+  - key: performance-for-range-copy.WarnOnAllAutoCopies
+    value: 'true'
+  - key: performance-for-range-copy.AllowedTypes
+    value: ''
