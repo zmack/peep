@@ -26,15 +26,18 @@ public:
 
     /// Asynchronously decide which agent (or "user") should speak next.
     ///
-    /// @param conversation  The current shared conversation history.
-    /// @param client        HTTP client used to call the orchestrator LLM.
-    /// @param agents        List of available agents to route to.
-    /// @return              A future resolving to the chosen agent's name,
-    ///                      or "user" to yield back to the user.
-    std::future<std::string> decide_next_agent(
+    /// @param conversation     The current shared conversation history.
+    /// @param client           HTTP client used to call the orchestrator LLM.
+    /// @param agents           List of available agents to route to.
+    /// @param turns_remaining  Minimum additional agent turns still required.
+    ///                         When > 0, "user" is excluded from the prompt.
+    /// @return  A future resolving to {chosen_agent_name, usage}.
+    ///          chosen_agent_name is "user" to yield back to the user.
+    std::future<std::pair<std::string, UsageStats>> decide_next_agent(
         Conversation&                   conversation,
         AsyncHttpClient&                client,
-        const std::vector<AgentConfig>& agents);
+        const std::vector<AgentConfig>& agents,
+        int                             turns_remaining = 0);
 
 private:
     OrchestratorConfig config_;
@@ -42,7 +45,8 @@ private:
     /// Build the system + user messages for the orchestrator prompt.
     std::vector<Message> build_prompt(
         Conversation&                   conversation,
-        const std::vector<AgentConfig>& agents) const;
+        const std::vector<AgentConfig>& agents,
+        int                             turns_remaining) const;
 };
 
 } // namespace peep

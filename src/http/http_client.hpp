@@ -59,8 +59,8 @@ public:
 
     /// Synchronous (non-streaming) chat completion.
     ///
-    /// @return A future that resolves to the assistant's full message content.
-    std::future<std::string> chat_completion_sync(
+    /// @return A future resolving to {content, usage}.
+    std::future<std::pair<std::string, UsageStats>> chat_completion_sync(
         const std::string&          model,
         const std::vector<Message>& messages,
         const std::vector<ToolConfig>& tools);

@@ -6,7 +6,9 @@
 #include <ftxui/component/component.hpp>
 #include <ftxui/dom/elements.hpp>
 
+#include <iomanip>
 #include <memory>
+#include <sstream>
 #include <string>
 
 namespace peep {
@@ -35,6 +37,12 @@ ftxui::Component MakeStatusBar(std::shared_ptr<StatusBarState> state) {
             parts.push_back(separator());
             parts.push_back(text(" Model: " + state->current_model + " ")
                             | color(Color::GrayLight));
+        }
+        if (state->session_cost > 0.0) {
+            std::ostringstream oss;
+            oss << std::fixed << std::setprecision(4) << state->session_cost;
+            parts.push_back(separator());
+            parts.push_back(text(" $" + oss.str() + " ") | color(Color::Yellow));
         }
 
         return hbox(parts) | bgcolor(Color::GrayDark);

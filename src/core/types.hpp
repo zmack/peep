@@ -56,6 +56,7 @@ struct OrchestratorConfig {
     std::string model;                   ///< Model used for orchestration decisions
     std::string system_prompt;           ///< System prompt for the orchestrator
     int max_history_messages{50};        ///< Max history messages sent per call
+    int min_agent_turns{1};             ///< Minimum agent turns before yielding to user
 };
 
 /// Top-level application configuration.
@@ -84,6 +85,13 @@ struct ToolCallDelta {
     std::string arguments_chunk;
 };
 
+/// Usage and cost data from a completed API call.
+struct UsageStats {
+    int    prompt_tokens{0};
+    int    completion_tokens{0};
+    double cost{0.0};           ///< Total cost in USD as reported by OpenRouter
+};
+
 /// Signals that the stream has completed successfully.
 struct StreamDone {};
 
@@ -92,8 +100,13 @@ struct StreamError {
     std::string message;
 };
 
+/// Usage stats emitted from the final streaming chunk (before StreamDone).
+struct StreamUsage {
+    UsageStats stats;
+};
+
 /// Discriminated union of all possible streaming events.
-using StreamEvent = std::variant<TokenDelta, ToolCallDelta, StreamDone, StreamError>;
+using StreamEvent = std::variant<TokenDelta, ToolCallDelta, StreamDone, StreamError, StreamUsage>;
 
 // ---------------------------------------------------------------------------
 // UI event variants (passed from worker threads to the UI thread)
@@ -138,6 +151,12 @@ struct UIToolMessage {
     uint8_t color{3}; ///< FTXUI Color::Palette16 index; 3=yellow, 2=green
 };
 
+/// Notifies the UI of usage stats for a completed API call.
+struct UIUsageEvent {
+    std::string agent_name;
+    UsageStats  usage;
+};
+
 /// Discriminated union of all possible UI events.
 using UIEvent = std::variant<
     UITokenEvent,
@@ -146,6 +165,7 @@ using UIEvent = std::variant<
     UIError,
     UIOrchestratorDecision,
     UIUserMessage,
-    UIToolMessage>;
+    UIToolMessage,
+    UIUsageEvent>;
 
 } // namespace peep

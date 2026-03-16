@@ -4,6 +4,7 @@
 /// Parses command-line arguments, loads configuration, initialises the HTTP
 /// client, tool registry, and session, then hands control to the App.
 
+#include "config/dotenv.hpp"
 #include "agent/agent.hpp"
 #include "agent/conversation.hpp"
 #include "agent/orchestrator.hpp"
@@ -118,6 +119,9 @@ void print_usage(const char* prog) {
 
 int main(int argc, char* argv[]) {
     try {
+        // Load .env before anything else (does not overwrite real env vars).
+        peep::load_dotenv();
+
         // Install SIGINT handler so Ctrl+C exits cleanly.
         std::signal(SIGINT, sigint_handler);
 

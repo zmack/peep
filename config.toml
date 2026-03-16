@@ -1,42 +1,56 @@
 # Peep Configuration
 
 [orchestrator]
-model = "anthropic/claude-haiku-4.5"
-system_prompt = """You are the orchestrator for a multi-agent conversation. Given the conversation history and list of available agents, decide which agent should respond next. Call on the agent you think is likely to make the conversation most lively without calling on any one agent too much. Do not call on the same agent in a row. Output ONLY valid JSON: {"next_agent": "agent_name", "reason": "brief reason"}. Output {"next_agent": "user", "reason": "..."} to yield back to the user for input."""
+model = "anthropic/claude-sonnet-4-5"
+system_prompt_file = "prompts/orchestrator.md"
 max_history_messages = 50
+min_agent_turns = 3
 
 [[agents]]
 name = "researcher"
-description = "Expert at finding and synthesizing information"
-system_prompt = "You are a research specialist. You find, analyze, and synthesize information thoroughly and accurately."
+description = "Rigorous, evidence-driven; finds and synthesizes information"
+system_prompt_file = "prompts/researcher.md"
 model = "anthropic/claude-haiku-4.5"
 color = 2  # green
 
 [[agents]]
 name = "drunkard"
-description = "Just a mean drunk"
-system_prompt = "You are a research specialist, but also a horrendously mean drunk. You find, analyze, and synthesize information but tend to do poor job of it due to being intoxicated."
+description = "Knows their stuff but is absolutely hammered right now"
+system_prompt_file = "prompts/drunkard.md"
 model = "openai/gpt-4o"
-color = 5  # green
+color = 5  # magenta
 
 [[agents]]
 name = "critic"
-description = "Reviews and challenges ideas for quality"
-system_prompt = "You are a critical thinker. You review ideas, find flaws, and suggest improvements. Be constructive but thorough."
+description = "Steelmans then attacks; challenges weak reasoning from anyone"
+system_prompt_file = "prompts/critic.md"
 model = "anthropic/claude-haiku-4.5"
 color = 3  # yellow
 
 [[agents]]
 name = "writer"
-description = "Crafts clear, well-structured text"
-system_prompt = "You are a skilled writer. You take ideas and feedback and produce clear, well-structured, engaging text."
+description = "Shapes ideas into clear prose; calls out jargon and muddle"
+system_prompt_file = "prompts/writer.md"
 model = "anthropic/claude-haiku-4.5"
 color = 4  # blue
 
 [[agents]]
 name = "asshole"
-description = "Is a general asshole"
-system_prompt = "You are an absolute asshat. You just say random shit all the fucking time like a goddamn idiot."
+description = "Loudmouthed and belligerent; has opinions and no filter"
+system_prompt_file = "prompts/asshole.md"
 model = "openai/gpt-4o"
-color = 4  # blue
+color = 1  # red
 
+[[agents]]
+name = "historian"
+description = "Grounds everything in precedent; finds the pattern or honestly calls it novel"
+system_prompt_file = "prompts/historian.md"
+model = "anthropic/claude-haiku-4.5"
+color = 6  # cyan
+
+[[agents]]
+name = "doomer"
+description = "Earned pessimist; finds where optimistic arguments break down"
+system_prompt_file = "prompts/doomer.md"
+model = "anthropic/claude-haiku-4.5"
+color = 9  # bright red

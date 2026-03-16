@@ -4,6 +4,9 @@
 #include "config/config.hpp"
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -14,6 +17,42 @@ namespace peep {
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/// Load a system prompt from a TOML table.
+///
+/// Checks for `system_prompt_file` first (path resolved relative to
+/// @p config_dir); falls back to inline `system_prompt`.  Throws if neither
+/// is present.  @p context is used in error messages (e.g. "orchestrator").
+static std::string load_system_prompt(const toml::table& tbl,
+                                      const std::filesystem::path& config_dir,
+                                      const std::string& context) {
+    if (auto v = tbl.get_as<std::string>("system_prompt_file")) {
+        std::filesystem::path file_path{v->get()};
+        if (file_path.is_relative()) {
+            // Bare filename with no directory: parent_path() is empty, so
+            // config_dir / file_path resolves against config_dir (or CWD if
+            // the config was given without a directory component).
+            file_path = config_dir / file_path;
+        }
+        std::ifstream ifs{file_path};
+        if (!ifs) {
+            throw std::runtime_error(
+                "Config error: [" + context + "].system_prompt_file: "
+                "could not open '" + file_path.string() + "'");
+        }
+        std::ostringstream oss;
+        oss << ifs.rdbuf();
+        return oss.str();
+    }
+
+    if (auto v = tbl.get_as<std::string>("system_prompt")) {
+        return v->get();
+    }
+
+    throw std::runtime_error(
+        "Config error: [" + context + "] requires either "
+        "'system_prompt' or 'system_prompt_file'");
+}
 
 /// Expand a value like "$MY_ENV_VAR" by looking up the environment variable.
 /// If the value does not start with '$', it is returned unchanged.
@@ -42,6 +81,9 @@ AppConfig parse_config(const std::string& path) {
             std::string("Failed to parse config file '") + path + "': " + std::string(err.description()));
     }
 
+    const std::filesystem::path config_dir =
+        std::filesystem::path(path).parent_path();
+
     AppConfig cfg;
 
     // ---- orchestrator -------------------------------------------------------
@@ -51,13 +93,13 @@ AppConfig parse_config(const std::string& path) {
         } else {
             throw std::runtime_error("Config error: [orchestrator].model is required");
         }
-        if (auto v = orch->get_as<std::string>("system_prompt")) {
-            cfg.orchestrator.system_prompt = v->get();
-        } else {
-            throw std::runtime_error("Config error: [orchestrator].system_prompt is required");
-        }
+        cfg.orchestrator.system_prompt =
+            load_system_prompt(*orch, config_dir, "orchestrator");
         if (auto v = orch->get_as<int64_t>("max_history_messages")) {
             cfg.orchestrator.max_history_messages = static_cast<int>(v->get());
+        }
+        if (auto v = orch->get_as<int64_t>("min_agent_turns")) {
+            cfg.orchestrator.min_agent_turns = static_cast<int>(v->get());
         }
     } else {
         throw std::runtime_error("Config error: [orchestrator] section is required");
@@ -76,12 +118,8 @@ AppConfig parse_config(const std::string& path) {
             } else {
                 throw std::runtime_error("Config error: [[agents]] entry missing required field 'name'");
             }
-            if (auto v = agent_tbl->get_as<std::string>("system_prompt")) {
-                ac.system_prompt = v->get();
-            } else {
-                throw std::runtime_error(
-                    "Config error: [[agents]] entry '" + ac.name + "' missing required field 'system_prompt'");
-            }
+            ac.system_prompt =
+                load_system_prompt(*agent_tbl, config_dir, "agents." + ac.name);
             if (auto v = agent_tbl->get_as<std::string>("model")) {
                 ac.model = v->get();
             } else {

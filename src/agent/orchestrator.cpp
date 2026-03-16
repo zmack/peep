@@ -25,7 +25,8 @@ Orchestrator::Orchestrator(OrchestratorConfig config)
 
 std::vector<Message> Orchestrator::build_prompt(
     Conversation& conversation,
-    const std::vector<AgentConfig>& agents) const {
+    const std::vector<AgentConfig>& agents,
+    int turns_remaining) const {
 
     std::vector<Message> msgs;
 
@@ -37,6 +38,14 @@ std::vector<Message> Orchestrator::build_prompt(
         for (const auto& a : agents) {
             oss << "  - " << a.name << ": " << a.description << "\n";
         }
+
+        if (turns_remaining > 0) {
+            oss << "\nIMPORTANT: At least " << turns_remaining
+                << " more agent turn" << (turns_remaining == 1 ? "" : "s")
+                << " are required before you may yield to the user. "
+                   "Do NOT output {\"next_agent\": \"user\"} yet.\n";
+        }
+
         oss << "\nRespond with a JSON object containing a single field "
                "\"next_agent\" set to the name of the agent that should "
                "speak next, or \"user\" to yield back to the user.  "
@@ -105,13 +114,13 @@ static std::string parse_agent_name(const std::string& raw) {
 // decide_next_agent
 // ---------------------------------------------------------------------------
 
-std::future<std::string> Orchestrator::decide_next_agent(
+std::future<std::pair<std::string, UsageStats>> Orchestrator::decide_next_agent(
     Conversation&                   conversation,
     AsyncHttpClient&                client,
-    const std::vector<AgentConfig>& agents) {
+    const std::vector<AgentConfig>& agents,
+    int                             turns_remaining) {
 
-    // Build a promise/future so we can post-process the raw LLM response.
-    auto promise = std::make_shared<std::promise<std::string>>();
+    auto promise = std::make_shared<std::promise<std::pair<std::string, UsageStats>>>();
     auto future  = promise->get_future();
 
     // Build the set of valid agent names for validation later.
@@ -121,7 +130,7 @@ std::future<std::string> Orchestrator::decide_next_agent(
         valid_names.push_back(a.name);
     }
 
-    auto prompt = build_prompt(conversation, agents);
+    auto prompt = build_prompt(conversation, agents, turns_remaining);
 
     // Kick off the async (sync-style) HTTP call and chain a continuation.
     // chat_completion_sync returns a std::future<std::string>; we launch
@@ -134,25 +143,17 @@ std::future<std::string> Orchestrator::decide_next_agent(
         rf    = std::move(raw_future)
     ]() mutable {
         try {
-            std::string raw = rf.get();
+            auto [raw, usage] = rf.get();
 
             std::string chosen = parse_agent_name(raw);
 
-            // Validate: the chosen name must be in the agent list.
             bool valid = false;
             for (const auto& n : names) {
-                if (n == chosen) {
-                    valid = true;
-                    break;
-                }
+                if (n == chosen) { valid = true; break; }
             }
+            if (!valid) chosen = "user";
 
-            if (!valid) {
-                // Default: yield back to the user.
-                chosen = "user";
-            }
-
-            prom->set_value(std::move(chosen));
+            prom->set_value({std::move(chosen), usage});
         } catch (...) {
             prom->set_exception(std::current_exception());
         }

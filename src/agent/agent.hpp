@@ -28,9 +28,10 @@ public:
     /// will be invoked (possibly on a background thread) for each StreamEvent,
     /// ending with StreamDone or StreamError.
     void generate_response(
-        Conversation&                  conversation,
-        AsyncHttpClient&               client,
-        const std::vector<ToolConfig>& tools,
+        Conversation&                    conversation,
+        AsyncHttpClient&                 client,
+        const std::vector<ToolConfig>&   tools,
+        const std::vector<AgentConfig>&  all_agents,
         std::function<void(StreamEvent)> callback);
 
     /// Read-only access to the agent's configuration.

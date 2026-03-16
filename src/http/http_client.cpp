@@ -257,8 +257,16 @@ std::optional<StreamEvent> parse_sse_event(const SSEEvent& event) {
             }
         }
 
-        // Finish reason present (stream end) – treat as done
+        // Finish reason present (stream end) — extract usage if available
         if (choice.contains("finish_reason") && !choice["finish_reason"].is_null()) {
+            if (j.contains("usage") && j["usage"].is_object()) {
+                const auto& u = j["usage"];
+                StreamUsage su;
+                su.stats.prompt_tokens     = u.value("prompt_tokens", 0);
+                su.stats.completion_tokens = u.value("completion_tokens", 0);
+                su.stats.cost              = u.value("cost", 0.0);
+                return su;
+            }
             return std::nullopt; // the "[DONE]" line will follow
         }
 
@@ -286,7 +294,7 @@ public:
         std::string          request_str,
         bool                 streaming,
         Callback             callback,
-        std::shared_ptr<std::promise<std::string>> sync_promise = nullptr,
+        std::shared_ptr<std::promise<std::pair<std::string, UsageStats>>> sync_promise = nullptr,
         std::shared_ptr<RequestLogger>             logger       = nullptr,
         int                                        log_index    = 0)
         : resolver_(io_ctx)
@@ -320,7 +328,7 @@ private:
     std::string                                request_str_;
     bool                                       streaming_;
     Callback                                   callback_;
-    std::shared_ptr<std::promise<std::string>> sync_promise_;
+    std::shared_ptr<std::promise<std::pair<std::string, UsageStats>>> sync_promise_;
     std::shared_ptr<RequestLogger>             logger_;
     int                                        log_index_{0};
     SSEParser                                  sse_parser_;
@@ -650,11 +658,21 @@ private:
                 return;
             }
             const auto& content_val = j["choices"][0]["message"]["content"];
-        std::string content = content_val.is_string() ? content_val.get<std::string>() : "";
+            std::string content = content_val.is_string() ? content_val.get<std::string>() : "";
+
+            UsageStats usage;
+            if (j.contains("usage") && j["usage"].is_object()) {
+                const auto& u = j["usage"];
+                usage.prompt_tokens     = u.value("prompt_tokens", 0);
+                usage.completion_tokens = u.value("completion_tokens", 0);
+                usage.cost              = u.value("cost", 0.0);
+            }
+
             if (sync_promise_) {
-                sync_promise_->set_value(std::move(content));
+                sync_promise_->set_value({std::move(content), usage});
             } else if (callback_) {
                 callback_(TokenDelta{content});
+                callback_(StreamUsage{usage});
                 callback_(StreamDone{});
             }
         } catch (const std::exception& ex) {
@@ -682,7 +700,7 @@ private:
             try {
                 sync_promise_->set_exception(
                     std::make_exception_ptr(std::runtime_error(msg)));
-            } catch (...) {} // promise may already be satisfied; ignore
+            } catch (...) {}
         } else if (callback_) {
             callback_(StreamError{msg});
         }
@@ -832,12 +850,12 @@ void AsyncHttpClient::chat_completion(
 // chat_completion_sync  (non-streaming)
 // ---------------------------------------------------------------------------
 
-std::future<std::string> AsyncHttpClient::chat_completion_sync(
+std::future<std::pair<std::string, UsageStats>> AsyncHttpClient::chat_completion_sync(
     const std::string&             model,
     const std::vector<Message>&    messages,
     const std::vector<ToolConfig>& tools) {
 
-    auto promise = std::make_shared<std::promise<std::string>>();
+    auto promise = std::make_shared<std::promise<std::pair<std::string, UsageStats>>>();
     auto future  = promise->get_future();
 
     const std::string path = impl_->path_prefix + "/chat/completions";

@@ -53,17 +53,41 @@ std::vector<Message> Conversation::get_history() const {
     return messages_;
 }
 
-std::vector<Message> Conversation::get_history_for_agent(const AgentConfig& agent) const {
+std::vector<Message> Conversation::get_history_for_agent(
+    const AgentConfig&              agent,
+    const std::vector<AgentConfig>& all_agents) const {
+
     std::shared_lock lock(mutex_);
 
     std::vector<Message> result;
     result.reserve(messages_.size() + 1);
 
-    // Prepend the agent's system prompt
-    if (!agent.system_prompt.empty()) {
+    // Build system message: agent's own prompt + multi-agent context preamble
+    {
+        std::ostringstream sys_content;
+
+        if (!agent.system_prompt.empty()) {
+            sys_content << agent.system_prompt << "\n\n";
+        }
+
+        // Tell the agent about the multi-agent setup
+        sys_content << "You are participating in a multi-agent conversation "
+                       "as the agent named \"" << agent.name << "\". "
+                       "An orchestrator decides who speaks next.\n"
+                       "Other participants in this conversation:\n";
+        for (const auto& a : all_agents) {
+            if (a.name != agent.name) {
+                sys_content << "  - " << a.name << ": " << a.description << "\n";
+            }
+        }
+        sys_content << "Messages from other agents are prefixed with [agent_name]: "
+                       "and appear as user-role messages. Treat them as contributions "
+                       "from those named agents, not from the human user.\n"
+                       "Messages from the human user have no prefix.";
+
         Message sys;
         sys.role    = "system";
-        sys.content = agent.system_prompt;
+        sys.content = sys_content.str();
         result.push_back(std::move(sys));
     }
 
