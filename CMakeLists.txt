@@ -49,6 +49,14 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(tomlplusplus)
 
+# cpp-httplib (header-only HTTP/HTTPS server+client)
+FetchContent_Declare(
+    cpp_httplib
+    GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
+    GIT_TAG        v0.15.3
+)
+FetchContent_MakeAvailable(cpp_httplib)
+
 # Backend sources shared between peep and peep-headless (no FTXUI)
 set(PEEP_BACKEND_SOURCES
     src/config/config.cpp
@@ -170,3 +178,100 @@ peep_test(test_session       tests/test_session.cpp)
 peep_test(test_dotenv        tests/test_dotenv.cpp)
 peep_test(test_tool_registry tests/test_tool_registry.cpp)
 peep_test(test_tool_calls    tests/test_tool_calls.cpp)
+
+# ---------------------------------------------------------------------------
+# Web layer tests (need OpenSSL + cpp-httplib in addition to Catch2)
+# ---------------------------------------------------------------------------
+
+# WebObserver only — no OpenSSL, no backend
+add_executable(test_web_observer tests/test_web_observer.cpp src/web/web_observer.cpp)
+target_include_directories(test_web_observer PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(test_web_observer PRIVATE
+    Catch2::Catch2WithMain
+    nlohmann_json::nlohmann_json
+)
+catch_discover_tests(test_web_observer)
+
+# WebSessionStore — needs full backend + OpenSSL
+add_executable(test_web_session_store
+    tests/test_web_session_store.cpp
+    src/web/web_session_store.cpp
+    src/web/web_observer.cpp
+    ${PEEP_BACKEND_SOURCES}
+)
+target_include_directories(test_web_session_store PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${asio_SOURCE_DIR}/asio/include
+)
+target_compile_definitions(test_web_session_store PRIVATE
+    ASIO_STANDALONE
+    ASIO_NO_DEPRECATED
+)
+target_link_libraries(test_web_session_store PRIVATE
+    Catch2::Catch2WithMain
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    nlohmann_json::nlohmann_json
+    tomlplusplus::tomlplusplus
+)
+catch_discover_tests(test_web_session_store)
+
+# WebServer — needs everything including cpp-httplib
+add_executable(test_web_server
+    tests/test_web_server.cpp
+    src/web/web_server.cpp
+    src/web/web_session_store.cpp
+    src/web/web_observer.cpp
+    ${PEEP_BACKEND_SOURCES}
+)
+target_include_directories(test_web_server PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${asio_SOURCE_DIR}/asio/include
+    ${cpp_httplib_SOURCE_DIR}
+)
+target_compile_definitions(test_web_server PRIVATE
+    ASIO_STANDALONE
+    ASIO_NO_DEPRECATED
+)
+target_link_libraries(test_web_server PRIVATE
+    Catch2::Catch2WithMain
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    nlohmann_json::nlohmann_json
+    tomlplusplus::tomlplusplus
+)
+catch_discover_tests(test_web_server)
+
+# ===========================================================================
+# peep-web — browser UI binary (no FTXUI)
+# ===========================================================================
+
+set(PEEP_WEB_SOURCES
+    src/web_main.cpp
+    src/web/web_server.cpp
+    src/web/web_observer.cpp
+    src/web/web_session_store.cpp
+    ${PEEP_BACKEND_SOURCES}
+)
+
+add_executable(peep-web ${PEEP_WEB_SOURCES})
+
+target_include_directories(peep-web PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${asio_SOURCE_DIR}/asio/include
+    ${cpp_httplib_SOURCE_DIR}
+)
+
+target_compile_definitions(peep-web PRIVATE
+    ASIO_STANDALONE
+    ASIO_NO_DEPRECATED
+)
+
+target_link_libraries(peep-web PRIVATE
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    nlohmann_json::nlohmann_json
+    tomlplusplus::tomlplusplus
+)
